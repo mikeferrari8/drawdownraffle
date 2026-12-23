@@ -77,20 +77,74 @@ raffle_template = """
 </html>
 """
 
+setup_template = """
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Raffle Setup</title>
+</head>
+<body>
+    <h1>Raffle Setup</h1>
+    {% if error %}
+        <p role="alert">{{ error }}</p>
+    {% endif %}
+    <form method="post">
+        <label for="start_ticket">Start Ticket Number:</label><br>
+        <input type="number" id="start_ticket" name="start_ticket" value="{{ request.form.get('start_ticket', '') }}" required><br><br>
+
+        <label for="end_ticket">End Ticket Number:</label><br>
+        <input type="number" id="end_ticket" name="end_ticket" value="{{ request.form.get('end_ticket', '') }}" required><br><br>
+
+        <label for="ticket_price">Ticket Price (in dollars):</label><br>
+        <input type="number" id="ticket_price" name="ticket_price" min="0.01" step="0.01" value="{{ request.form.get('ticket_price', '') }}" required><br><br>
+
+        <label for="draw_interval">Draw Interval (seconds):</label><br>
+        <input type="number" id="draw_interval" name="draw_interval" min="1" value="{{ request.form.get('draw_interval', '') }}" required><br><br>
+
+        <button type="submit">Start Raffle</button>
+    </form>
+</body>
+</html>
+"""
+
 @app.route("/", methods=["GET", "POST"])
 def setup_raffle():
     global raffle_details, ticket_numbers, current_draw_index, drawn_numbers, draw_interval  # Declare all globals at the start
 
     if request.method == "POST":
-        # Gather inputs from the form
-        start_ticket = int(request.form["start_ticket"])
-        end_ticket = int(request.form["end_ticket"])
-        ticket_price = float(request.form["ticket_price"])
-        draw_interval = int(request.form["draw_interval"])
+        try:
+            start_ticket = int(request.form.get("start_ticket", ""))
+            end_ticket = int(request.form.get("end_ticket", ""))
+            ticket_price = float(request.form.get("ticket_price", ""))
+            draw_interval = int(request.form.get("draw_interval", ""))
+        except (TypeError, ValueError):
+            error = "Enter whole numbers for the ticket range and draw interval, and a valid ticket price."
+            return render_template_string(setup_template, error=error), 400
+
+        if end_ticket < start_ticket:
+            error = "End ticket number must be greater than or equal to the start ticket number."
+            return render_template_string(setup_template, error=error), 400
+
+        if not math.isfinite(ticket_price) or ticket_price <= 0:
+            error = "Ticket price must be a finite amount greater than zero."
+            return render_template_string(setup_template, error=error), 400
+
+        if draw_interval <= 0:
+            error = "Draw interval must be a positive number of seconds."
+            return render_template_string(setup_template, error=error), 400
         
         # Calculate the winning amount with 33% house retention, rounded down
-        total_pot = (end_ticket - start_ticket + 1) * ticket_price
-        winning_amount = total_pot * (1 - 0.33)
+        try:
+            total_pot = (end_ticket - start_ticket + 1) * ticket_price
+            winning_amount = total_pot * (1 - 0.33)
+        except OverflowError:
+            error = "The ticket range and price result in an amount that is too large."
+            return render_template_string(setup_template, error=error), 400
+        if not math.isfinite(winning_amount):
+            error = "The ticket range and price result in an amount that is too large."
+            return render_template_string(setup_template, error=error), 400
         raffle_details["winning_amount"] = math.floor(winning_amount)  # Round down to nearest dollar
 
         # Initialize raffle details
@@ -109,24 +163,7 @@ def setup_raffle():
 
         return redirect(url_for("raffle_page"))
     
-    return """
-    <h1>Raffle Setup</h1>
-    <form method="post">
-        <label>Start Ticket Number:</label><br>
-        <input type="number" name="start_ticket" required><br><br>
-        
-        <label>End Ticket Number:</label><br>
-        <input type="number" name="end_ticket" required><br><br>
-        
-        <label>Ticket Price (in dollars):</label><br>
-        <input type="number" step="0.01" name="ticket_price" required><br><br>
-        
-        <label>Draw Interval (seconds):</label><br>
-        <input type="number" name="draw_interval" required><br><br>
-        
-        <button type="submit">Start Raffle</button>
-    </form>
-    """
+    return render_template_string(setup_template, error=None)
 
 # Timer function to draw ticket numbers
 def start_draws():
